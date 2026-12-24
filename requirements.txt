@@ -4,3 +4,5 @@ pypdf
 fastapi
 uvicorn
 streamlit
+python-multipart
+python-docx
