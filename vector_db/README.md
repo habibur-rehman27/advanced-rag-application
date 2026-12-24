@@ -1,35 +1,60 @@
+
 # Vector Database
 
-## Document Chunking
+This folder handles document chunking, embeddings, and vector search.
 
-Chunking is the process of dividing a large document into smaller pieces called chunks.
+## 1. Document Chunking
 
-These chunks will later be converted into embeddings and stored in ChromaDB. This helps the system find relevant information when answering user questions.
+The `chunking.py` file splits large text into smaller chunks.
 
-## Default Chunk Size
+- Default chunk size: 1000 characters
+- Default overlap: 200 characters
+- Overlap helps preserve context between chunks.
 
-The default chunk size is 1000 characters.
+## 2. Embeddings
 
-This size keeps chunks manageable while preserving useful information from the document.
+The `vector_store.py` file uses the `all-MiniLM-L6-v2` model to convert text chunks and search queries into numerical embeddings.
 
-## Overlap
+This model is lightweight and suitable for semantic similarity search.
 
-The default overlap is 200 characters.
+## 3. ChromaDB
 
-Overlap means repeating some characters from the previous chunk in the next chunk.
+ChromaDB stores the document embeddings, text chunks, and source metadata.
 
-It helps maintain context between chunks and prevents important information from being lost when a document is divided.
+The database is stored locally in the `chroma_db` folder.
 
-## Testing
+## 4. Functions
 
-A sample policy document is provided in sample_policy.txt.
+### add_document(text, source_name)
 
-Run this command from the project root directory:
+- Splits the document into chunks.
+- Generates embeddings for each chunk.
+- Stores chunks and embeddings in ChromaDB.
+- Saves the source name as metadata.
+- Replaces existing chunks when the same source is added again.
+- Returns the total number of chunks.
 
-python vector_db/chunking.py
+### search(query, top_k=3)
 
-The test displays:
-- Total number of chunks.
-- Each chunk's number.
-- First 80 characters of each chunk.
-- Whether the refund policy line was found.
+- Converts the query into an embedding.
+- Finds the nearest matching chunks.
+- Returns text, source name, and distance.
+- Lower distance means a closer match.
+
+## 5. Testing
+
+Install the required packages:
+
+    pip install chromadb sentence-transformers
+
+Run chunking:
+
+    python vector_db/chunking.py
+
+Run vector search:
+
+    python vector_db/vector_store.py
+
+The first run downloads the all-MiniLM-L6-v2 model. Internet is required.
+
+ChromaDB data and downloaded model files should not be committed to Git.
