@@ -4,7 +4,10 @@ from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
 
-from chunking import chunk_text
+try:
+    from vector_db.chunking import chunk_text
+except ImportError:
+    from chunking import chunk_text
 
 
 DB_PATH = Path(__file__).with_name("chroma_db")
@@ -29,8 +32,8 @@ def get_model():
     return model
 
 
-def add_document(text, source_name):
-    chunks = chunk_text(text, chunk_size=300, overlap=50)
+def add_document(text, source_name, chunk_size=1000, overlap=200):
+    chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap)
 
     if not chunks:
         return 0
@@ -89,7 +92,12 @@ if __name__ == "__main__":
     with open(file_path, "r", encoding="utf-8") as file:
         text = file.read()
 
-    total_chunks = add_document(text, "sample_policy.txt")
+    total_chunks = add_document(
+        text,
+        "sample_policy.txt",
+        chunk_size=300,
+        overlap=50
+    )
 
     results = search("What is the refund policy?", top_k=3)
 
