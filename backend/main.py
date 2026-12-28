@@ -3,11 +3,17 @@ from pathlib import Path
 
 from docx import Document
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from pydantic import BaseModel
 from pypdf import PdfReader
 
-from vector_db.chunking import chunk_text
+from vector_db.vector_store import add_document, search
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+
+
+class AskRequest(BaseModel):
+    question: str
+    top_k: int = 3
 
 app = FastAPI(title="Advanced RAG Application")
 
@@ -70,13 +76,41 @@ async def upload_document(file: UploadFile = File(...)):
             detail="No text could be extracted from the uploaded file.",
         )
 
-    chunks = chunk_text(text)
+    total_chunks = add_document(text, filename)
 
     return {
         "filename": filename,
         "file_type": extension.lstrip("."),
         "total_characters": len(text),
         "total_pages": total_pages,
-        "total_chunks": len(chunks),
+        "total_chunks": total_chunks,
         "text_preview": text[:300],
+        "indexed": True,
+    }
+
+
+@app.post("/ask")
+def ask_question(request: AskRequest):
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty.",
+        )
+
+    matches = search(question, request.top_k)
+
+    results = [
+        {
+            "text": match["text"],
+            "source_name": match["source_name"],
+            "distance": match["distance"],
+            "match_percent": round(max(0, (1 - match["distance"]) * 100), 1),
+        }
+        for match in matches
+    ]
+
+    return {
+        "question": request.question,
+        "results": results,
     }
