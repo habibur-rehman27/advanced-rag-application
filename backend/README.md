@@ -42,7 +42,7 @@ Accepts a single uploaded document (multipart form field `file`), extracts its t
   - `indexed`: `true` when the document has been indexed in ChromaDB
 
 ### `POST /ask`
-Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector_db.vector_store`. Returns retrieved chunks only (no LLM answer yet).
+Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector_db.vector_store`, then sends the question and retrieved chunks to Gemini (`google-genai`) to generate a short answer grounded **only** in those chunks.
 
 - **Request JSON:**
   ```json
@@ -52,11 +52,17 @@ Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector
   }
   ```
   (`top_k` is optional and defaults to `3`.)
-- **Validation:** Returns HTTP `400` if `question` is empty or contains only spaces. If no document has been indexed yet, returns `results` as an empty list `[]`.
+- **Validation & Fallbacks:**
+  - Returns HTTP `400` if `question` is empty or contains only spaces.
+  - If no document chunks are found, returns `"answer": "I could not find this in the uploaded documents."` and `"results": []`.
+  - If `GEMINI_API_KEY` is missing or the Gemini call fails, it still returns the retrieved `results` with `"answer": null` and a clear `llm_error` message.
 - **Example Response JSON:**
   ```json
   {
     "question": "What is the refund policy?",
+    "answer": "Refunds are accepted within 14 days with a valid receipt.",
+    "source_name": "policy.txt",
+    "match_percent": 75.0,
     "results": [
       {
         "text": "Refunds are accepted within 14 days with a valid receipt.",
@@ -67,6 +73,17 @@ Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector
     ]
   }
   ```
+- **Top-level fields:** `answer` (short grounded answer from Gemini, or `null` if generation fails), plus `source_name` and `match_percent` copied from the first result for easy display.
 - **`match_percent`:** Similarity score derived from cosine distance using `max(0, (1 - distance) * 100)`, rounded to 1 decimal place. Higher means a closer match to the question.
 
-> **Note:** LLM answer generation comes in the next feature.
+## Environment Variables (`.env`)
+
+Create a `.env` file in the project root (never commit it to Git):
+
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
+# Optional override (default: gemini-3.5-flash-lite)
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+> **Security:** Keep your real `GEMINI_API_KEY` only in `.env`. Never hardcode it in code, print it in logs, or commit `.env` to Git.

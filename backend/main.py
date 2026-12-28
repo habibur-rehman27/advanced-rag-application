@@ -1,19 +1,61 @@
 from io import BytesIO
+import os
 from pathlib import Path
 
 from docx import Document
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from google import genai
 from pydantic import BaseModel
 from pypdf import PdfReader
 
 from vector_db.vector_store import add_document, search
 
+load_dotenv(override=True)
+
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+NOT_FOUND_MESSAGE = "I could not find this in the uploaded documents."
 
 
 class AskRequest(BaseModel):
     question: str
     top_k: int = 3
+
+
+def generate_answer(question: str, chunks: list[str]) -> tuple[str | None, str | None]:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None, "GEMINI_API_KEY is missing. Add it to your .env file."
+
+    model_name = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    context = "\n\n".join(
+        f"[Chunk {i}]\n{chunk}" for i, chunk in enumerate(chunks, start=1)
+    )
+    prompt = (
+        "You are a helpful document question-answering assistant.\n"
+        "Answer ONLY using the provided document chunks below.\n"
+        f'If the answer is not in the chunks, reply exactly with: "{NOT_FOUND_MESSAGE}"\n'
+        "Do not use outside knowledge.\n"
+        "Keep the answer short and clear.\n\n"
+        f"Document Chunks:\n{context}\n\n"
+        f"Question: {question}\n"
+        "Answer:"
+    )
+
+    try:
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+        )
+        answer_text = (response.text or "").strip()
+        if not answer_text:
+            return None, "Gemini returned an empty answer."
+        return answer_text, None
+    except Exception as exc:
+        safe_error = str(exc).replace(api_key, "[REDACTED]")
+        return None, f"Failed to generate answer with Gemini: {safe_error}"
 
 app = FastAPI(title="Advanced RAG Application")
 
@@ -110,7 +152,28 @@ def ask_question(request: AskRequest):
         for match in matches
     ]
 
-    return {
+    if not results:
+        return {
+            "question": request.question,
+            "answer": NOT_FOUND_MESSAGE,
+            "source_name": None,
+            "match_percent": None,
+            "results": [],
+        }
+
+    top_source_name = results[0]["source_name"]
+    top_match_percent = results[0]["match_percent"]
+    chunk_texts = [item["text"] for item in results]
+    answer, llm_error = generate_answer(question, chunk_texts)
+
+    payload = {
         "question": request.question,
+        "answer": answer,
+        "source_name": top_source_name,
+        "match_percent": top_match_percent,
         "results": results,
     }
+    if llm_error:
+        payload["llm_error"] = llm_error
+
+    return payload
