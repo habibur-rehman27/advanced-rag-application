@@ -42,16 +42,27 @@ Accepts a single uploaded document (multipart form field `file`), extracts its t
   - `indexed`: `true` when the document has been indexed in ChromaDB
 
 ### `POST /ask`
-Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector_db.vector_store`, then sends the question and retrieved chunks to Gemini (`google-genai`) to generate a short answer grounded **only** in those chunks.
+Searches indexed chunks in ChromaDB using `search(rewritten_question, top_k)` from `vector_db.vector_store`, then sends the question and retrieved chunks to Gemini (`google-genai`) to generate a short answer grounded **only** in those chunks.
 
 - **Request JSON:**
   ```json
   {
-    "question": "What is the refund policy?",
-    "top_k": 3
+    "question": "And how many days do I have for that?",
+    "top_k": 3,
+    "history": [
+      {
+        "question": "What is the refund policy?",
+        "answer": "Refunds are accepted within 14 days with a valid receipt."
+      }
+    ]
   }
   ```
-  (`top_k` is optional and defaults to `3`.)
+  - `top_k` is optional and defaults to `3`.
+  - `history` is optional (list of previous `{"question": "...", "answer": "..."}` turns). It is sent by the frontend with each request and is not stored in a database.
+- **Query Rewriting (Chat Memory):**
+  - If `history` is missing or empty, no extra Gemini call is made and `rewritten_question` is the original question.
+  - If `history` is provided, the backend uses at most the **last 5 turns** and asks Gemini to rewrite the follow-up into a standalone question before searching ChromaDB.
+  - If rewriting fails, the backend falls back to the original question and continues without crashing.
 - **Validation & Fallbacks:**
   - Returns HTTP `400` if `question` is empty or contains only spaces.
   - If no document chunks are found, returns `"answer": "I could not find this in the uploaded documents."` and `"results": []`.
@@ -59,8 +70,9 @@ Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector
 - **Example Response JSON:**
   ```json
   {
-    "question": "What is the refund policy?",
-    "answer": "Refunds are accepted within 14 days with a valid receipt.",
+    "question": "And how many days do I have for that?",
+    "rewritten_question": "How many days do I have to get a refund?",
+    "answer": "You have 14 days with a valid receipt to get a refund.",
     "source_name": "policy.txt",
     "match_percent": 75.0,
     "results": [
@@ -73,7 +85,7 @@ Searches indexed chunks in ChromaDB using `search(question, top_k)` from `vector
     ]
   }
   ```
-- **Top-level fields:** `answer` (short grounded answer from Gemini, or `null` if generation fails), plus `source_name` and `match_percent` copied from the first result for easy display.
+- **Top-level fields:** `question`, `rewritten_question`, `answer` (short grounded answer from Gemini, or `null` if generation fails), plus `source_name` and `match_percent` copied from the first result for easy display.
 - **`match_percent`:** Similarity score derived from cosine distance using `max(0, (1 - distance) * 100)`, rounded to 1 decimal place. Higher means a closer match to the question.
 
 ## Environment Variables (`.env`)
